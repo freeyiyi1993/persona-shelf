@@ -61,6 +61,42 @@ class ShelfTest(unittest.TestCase):
         self.assertEqual(shelf.add(self.shelf, str(self.tmp / "bad")), ["evil"])
         self.assertTrue((self.shelf / "personas" / "evil").is_dir())
 
+    def profile(self, body: str, name="p-perspective", **files) -> None:
+        d = self.src.parent / "one" / name
+        (d / "references").mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\n{body}", encoding="utf-8")
+        for f, text in files.items():
+            (d / "references" / f"{f}.md").write_text(text, encoding="utf-8")
+        shelf.add(self.shelf, str(d))
+
+    def test_open_loads_core_and_only_lists_the_rest(self):
+        long = "细节" * 1000
+        self.profile(f"# 甲\n引言\n## 角色扮演规则\n用我说话\n## 心智模型\n### 反过来想\n先问怎么会失败。{long}\n"
+                     f"### 能力圈\n只碰懂的。{long}\n## 诚实边界\n不谈医疗\n```\n# 不是标题\n```\n", casebook="## 案例一\n甲\n## 案例二\n乙\n")
+        out = shelf.open_persona(self.shelf, "p-perspective")
+        for s in ("用我说话", "不谈医疗", "2.1 反过来想", "先问怎么会失败", "2.2 能力圈", "references/casebook.md"):
+            self.assertIn(s, out)
+        self.assertNotIn(long, out)
+        self.assertNotIn("不是标题（", out)
+        self.assertIn(long, shelf.read(self.shelf, "p-perspective", ["2.1"]))
+        self.assertNotIn("只碰懂的", shelf.read(self.shelf, "p-perspective", ["2.1"]))
+        self.assertEqual(shelf.read(self.shelf, "p-perspective", ["references/casebook.md#2"]), "## 案例二\n乙")
+
+    def test_open_never_drops_content_silently(self):
+        # 短的、认不出必读节的，都给全文
+        self.profile("# 甲\n## 角色扮演规则\nA\n## 心智模型\nB\n")
+        self.assertIn("B", shelf.open_persona(self.shelf, "p-perspective"))
+        self.profile("# 乙\n## 甲乙\n" + "长" * 4000 + "\n## 丙丁\n尾巴\n", name="q")
+        self.assertIn("尾巴", shelf.open_persona(self.shelf, "q"))
+
+    def test_read_stays_inside_persona(self):
+        self.profile("# 甲\n正文\n")
+        for bad in ("../../../index.json", "/etc/hosts"):
+            with self.assertRaises(SystemExit):
+                shelf.read(self.shelf, "p-perspective", [bad])
+        with self.assertRaises(SystemExit):
+            shelf.open_persona(self.shelf, "../..")
+
 
 if __name__ == "__main__":
     unittest.main()
